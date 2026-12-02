@@ -4,6 +4,8 @@
 <meta name="google-site-verification" content="d07OCuxqCRApbhBlMo5Q4QNQiVHlM3Q21KYE1nycaS8" />
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preload" as="image" href="/images/hero-m.webp" media="(max-width: 899px)" fetchpriority="high">
+<link rel="preload" as="image" href="/images/hero.webp" media="(min-width: 900px)" fetchpriority="high">
 <!-- Tag do Google (Google Ads AW-18378332021) — mede leads e cliques no WhatsApp vindos dos anúncios -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18378332021"></script>
 <script>
@@ -11,6 +13,7 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
   gtag('config', 'AW-18378332021');
+  gtag('config', 'G-XQWJRZH1X0'); // Google Analytics 4 (propriedade "Site Gino Bolognesi")
 </script>
 
 <!-- ============================================================= -->
@@ -115,7 +118,8 @@ header.site{position:sticky;top:0;z-index:60;background:rgba(246,244,238,.86);ba
 
 /* ---------- HERO ---------- */
 .hero{position:relative;overflow:hidden;background:var(--green-800)}
-.hero-bg{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.32}
+.hero-bg{position:absolute;inset:0;background-size:cover;background-position:center;opacity:.32;background-image:url(/images/hero-m.webp)}
+@media(min-width:900px){.hero-bg{background-image:url(/images/hero.webp)}}
 .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(15,36,28,.55),rgba(15,36,28,.85))}
 .hero-inner{position:relative;z-index:2;padding:84px 0 120px;color:#fff}
 .hero h1{color:#fff;font-size:clamp(2.4rem,5.5vw,4.3rem);max-width:15ch;letter-spacing:-.01em}
@@ -763,6 +767,8 @@ const precoPlain = im => precoTxt(im).replace(/<[^>]+>/g,"");
 const finalLabel = im => ({venda:"à venda",locacao:"para locação",ambos:"à venda e locação"})[finalidade(im)];
 const tipoLabel = {apartamento:"Apartamento",casa:"Casa",terreno:"Terreno / Lote",industrial:"Industrial"};
 const PLACE = "https://placehold.co/800x600/DCE6DF/16342A?text=";
+/* endereço da página própria de cada imóvel (gerada em /imovel/<codigo>/ pelo tools/gerar_paginas.py) */
+function slugImovel(im){ return String(im.codigo||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"") || "imovel"; }
 
 function waLink(msg){ return "https://wa.me/"+CONFIG.whatsapp+"?text="+encodeURIComponent(msg); }
 function corretorPara(tipo){ return tipo==="apartamento" ? CONFIG.whatsappApartamentos : CONFIG.whatsapp; }
@@ -773,8 +779,7 @@ function imgFallback(el,titulo){ el.onerror=null; el.src=PLACE+encodeURIComponen
 const genericMsg = "Olá! Vim pelo site da "+CONFIG.empresa+" e gostaria de informações sobre os imóveis à venda em "+CONFIG.cidade+".";
 ["footWa"].forEach(id=>{const e=document.getElementById(id); if(e) e.href=waLink(genericMsg);});
 document.getElementById("year").textContent=new Date().getFullYear();
-// hero bg
-document.getElementById("heroBg").style.backgroundImage="url('https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=1600&q=60')";
+// capa: /images/hero.webp e /images/hero-m.webp (definidas no CSS, com preload no <head>)
 
 /* ---- filtros / estado ---- */
 let filtro = {tipo:"", bairro:"", preco:"", fin:""};
@@ -785,7 +790,10 @@ const convFeitas = {};
 function conversao(tipo){
   if(convFeitas[tipo]) return; convFeitas[tipo]=true;
   try{ if(typeof gtag==="function") gtag('event','conversion',{'send_to':CONV[tipo]}); }catch(e){}
+  try{ if(typeof gtag==="function") gtag('event', tipo==='lead' ? 'generate_lead' : 'contato_whatsapp', {origem: TRAFEGO_PAGO ? 'anuncio' : 'organico'}); }catch(e){}
 }
+/* visitante vindo de anúncio (Google Ads / outras campanhas) */
+const TRAFEGO_PAGO = /[?&](utm_medium=cpc|utm_source=google|gclid=)/.test(location.search);
 /* qualquer link de WhatsApp clicado no site conta como contato */
 document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest('a[href*="wa.me"]'); if(a) conversao("whatsapp");},true);
 
@@ -958,6 +966,7 @@ function openModal(id){
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:20px">
         <a class="btn btn-wa" target="_blank" rel="noopener"
            href="${waLinkFor(im.tipo,"Olá! Tenho interesse no imóvel "+im.codigo+" — "+im.titulo+" ("+precoPlain(im)+"). Podemos agendar uma visita?")}">Tenho interesse · WhatsApp</a>
+        <a class="btn btn-ghost" href="/imovel/${slugImovel(im)}/" target="_blank" rel="noopener">Abrir página do imóvel</a>
         <button class="btn btn-ghost" onclick="closeModal()">Voltar</button>
       </div>
     </div>`;
@@ -1055,6 +1064,16 @@ const FLOW=[
   {key:"nome", msg:"Perfeito, já tenho tudo o que preciso! Como é o seu nome?", input:true},
   {key:"telefone", msg:"E qual o seu WhatsApp com DDD? Assim o corretor também consegue te retornar. (se preferir não informar, digite: pular)", input:true}
 ];
+/* Quem chega pelo anúncio tem pressa: pede nome e WhatsApp logo depois do tipo de imóvel,
+   e só então faz as perguntas de perfil. O lead fica registrado mesmo que a pessoa não termine. */
+if(TRAFEGO_PAGO){
+  const iNome=FLOW.findIndex(s=>s.key==="nome");
+  const [sNome,sTel]=FLOW.splice(iNome,2);
+  sNome.msg="Legal! Pra eu já te passar pro corretor certo, como é o seu nome?";
+  sTel.msg="E qual o seu WhatsApp com DDD? O corretor te retorna com as opções. (se preferir não informar, digite: pular)";
+  sTel.react=()=>"Obrigada! Só mais 3 perguntinhas rápidas pra eu separar as melhores opções pra você. 😉";
+  FLOW.splice(2,0,sNome,sTel);
+}
 function botType(cb){
   const t=document.createElement("div");t.className="typing";t.innerHTML="<span></span><span></span><span></span>";
   body.appendChild(t);body.scrollTop=body.scrollHeight;
@@ -1099,6 +1118,7 @@ function answer(val){
   }
   if(s.key) lead[s.key]=val;
   if(s.key) sendLead(s.key==="telefone" ? "completo" : "parcial");
+  try{ if(s.key && typeof gtag==="function") gtag('event','lara_passo',{passo:s.key, origem: TRAFEGO_PAGO ? 'anuncio' : 'organico'}); }catch(e){}
   const r = s.react ? s.react(val) : null;
   const advance=()=>{
     step++;
@@ -1168,7 +1188,7 @@ function injectJsonLd(){
       {"@type":"ItemList","itemListElement":IMOVEIS.map((im,idx)=>{
         const loc=finalidade(im)==="locacao", pr=loc?im.precoLocacao:im.preco;
         const item={"@type":"RealEstateListing","name":im.titulo,"identifier":im.codigo,
-          "description":im.descricao,"url":CONFIG.dominio+"/#imoveis",
+          "description":im.descricao,"url":CONFIG.dominio+"/imovel/"+slugImovel(im)+"/",
           "contentLocation":{"@type":"Place","name":im.bairro+", Araras-SP"}};
         if(im.fotos&&im.fotos[0])item.image=im.fotos[0];
         if(pr>0)item.offers={"@type":"Offer","price":pr,"priceCurrency":"BRL","availability":"https://schema.org/InStock",
